@@ -43,7 +43,7 @@ nav{box-shadow:none}
 #periods{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}#periods button{width:auto;padding:6px 12px;border-radius:20px;font-size:.8rem}
 table{width:100%;border-collapse:collapse;background:var(--card);font-size:.82rem}
 th{background:#7a3412;color:#fff;text-align:left}th,td{padding:7px 5px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
-td:first-child{white-space:nowrap}td button{width:34px;padding:4px;margin:0 0 4px}
+.hist td:nth-child(2){white-space:nowrap}td button{width:34px;padding:4px;margin:0 0 4px}
 .detail td{white-space:pre-wrap}
 #counts{display:flex;gap:8px;margin:8px 0}#counts section{flex:1;text-align:center;margin:0;padding:8px}#counts strong{display:block;font-size:1.5rem}
 </style>
@@ -278,9 +278,12 @@ function render() {
     return;
   }
 
-  const t = table(['Date', 'Temple', 'Place', '']);
+  const t = table(['No.', 'Date', 'Temple', 'Place', '']);
+  t.className = 'hist';
+  // Oldest visit is 1, and a number stays the same when you search or filter
+  const number = new Map(all.map((r, i) => [r[0], all.length - i]));
   rows.forEach(([vid, date, temple, place, rate, , entry, exit, hist, photo, gps]) => {
-    const tr = cells(t, [nice(date), temple, place]);
+    const tr = cells(t, [number.get(vid), nice(date), temple, place]);
     const acts = tr.insertCell();
     const btn = (icon, label, fn) => {
       const b = document.createElement('button');
@@ -304,7 +307,7 @@ function render() {
     const more = t.insertRow();
     more.className = 'detail'; more.hidden = true;
     const td = more.insertCell();
-    td.colSpan = 4;
+    td.colSpan = 5;
     td.append([entry && 'In: ' + entry, exit && 'Out: ' + exit, rate && 'Ticket: ₹' + rate, hist].filter(Boolean).join('\n') || 'No other details');
     const link = (href, text) => td.append(document.createElement('br'), Object.assign(document.createElement('a'), { href, target: '_blank', textContent: text }));
     if (photo) link(photo, 'View history photo');
