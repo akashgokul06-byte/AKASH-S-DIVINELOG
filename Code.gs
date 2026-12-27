@@ -43,8 +43,20 @@ function trash(url) {
   if (m) DriveApp.getFileById(m[0]).setTrashed(true);
 }
 
+// Uses the attached Sheet, or creates one the first time
+function book() {
+  const active = SpreadsheetApp.getActiveSpreadsheet();
+  if (active) return active;
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('SHEET_ID');
+  if (id) return SpreadsheetApp.openById(id);
+  const ss = SpreadsheetApp.create("AKASH'S DIVINELOG");
+  props.setProperty('SHEET_ID', ss.getId());
+  return ss;
+}
+
 function sheet() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = book();
   let sh = ss.getSheetByName('Visits');
   if (!sh) {
     sh = ss.insertSheet('Visits');
