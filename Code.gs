@@ -1,4 +1,4 @@
-const HEAD = ['ID','Date','Temple','Place','Ticket rate','Rating','Entry','Exit','History','Photo'];
+const HEAD = ['ID','Date','Temple','Place','Ticket rate','Rating','Entry','Exit','History','Photo','Location'];
 
 function doPost(e) {
   const lock = LockService.getScriptLock();
@@ -24,7 +24,7 @@ function doPost(e) {
         trash(photo);
         photo = url;
       }
-      const row = [v.id, v.date, v.temple, v.place, v.rate, v.rating, v.entry, v.exit, v.history, photo]
+      const row = [v.id, v.date, v.temple, v.place, v.rate, v.rating, v.entry, v.exit, v.history, photo, v.gps || '']
         .map(x => /^[=+\-@]/.test(String(x)) ? "'" + x : x);
       if (i < 0) sh.appendRow(row);
       else sh.getRange(i + 2, 1, 1, row.length).setValues([row]);
@@ -51,6 +51,10 @@ function sheet() {
     sh.getRange('A:J').setNumberFormat('@');
     sh.appendRow(HEAD);
     sh.setFrozenRows(1);
+  }
+  if (!sh.getRange('K1').getValue()) {
+    sh.getRange('K:K').setNumberFormat('@');
+    sh.getRange('K1').setValue('Location');
   }
   return sh;
 }
