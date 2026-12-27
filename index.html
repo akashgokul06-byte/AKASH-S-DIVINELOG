@@ -32,6 +32,10 @@ a{color:var(--saffron)}#msg{font-weight:700;text-align:center}
 #splash{position:fixed;inset:0;z-index:9;background:#2b1208}
 #splash img{width:100%;height:100%;object-fit:cover}
 #splash h2{position:absolute;bottom:8%;left:0;right:0;margin:0;text-align:center;color:#ffd36b;font:700 1.7rem Georgia,serif;text-shadow:0 2px 8px #000}
+.pick{background:#7a3412;color:#fff;border:0;border-radius:24px;font-weight:700}
+#preview{display:block;max-width:100%;max-height:220px;margin:10px auto 0;border-radius:10px}
+dialog{width:85%;max-width:320px;border:4px dotted #7a3412;border-radius:16px;background:var(--card);color:var(--ink);text-align:center}
+dialog::backdrop{background:#2b1208aa}
 </style>
 </head>
 <body>
@@ -49,7 +53,10 @@ a{color:var(--saffron)}#msg{font-weight:700;text-align:center}
 <div class="row"><div><label>Entry time (optional) <input id="entry" type="time"></label></div>
 <div><label>Exit time (optional) <input id="exit" type="time"></label></div></div>
 <label>Ticket rate (₹) <input id="rate" type="number" min="0"></label></section>
-<label class="upload">📷 Temple history &amp; inscription photo <input id="cam" type="file" accept="image/*" capture="environment"></label>
+<div class="upload"><span class="cap">Temple history &amp; inscription photo</span>
+<div class="row"><button type="button" class="pick" id="openCam">📷 Camera</button><button type="button" class="pick" id="openGal">🖼️ Gallery</button></div>
+<input id="cam" type="file" accept="image/*" capture="environment" hidden><input id="gal" type="file" accept="image/*" hidden>
+<img id="preview" alt="Selected photo" hidden></div>
 <label>Temple history &amp; notes <textarea id="history" rows="5" placeholder="Sthala puranam, architecture, your experience…"></textarea></label>
 <button id="save">ॐ Save sacred visit</button>
 <button id="cancel" type="button" hidden>Cancel edit</button>
@@ -57,6 +64,7 @@ a{color:var(--saffron)}#msg{font-weight:700;text-align:center}
 <p id="msg" role="status"></p>
 <div id="hist" hidden><h3>History</h3><div id="list"></div></div>
 </main>
+<dialog id="ask"><p id="askText"></p><div class="row"><button id="no" type="button">Keep</button><button id="yes" type="button" class="pick">🗑️ Delete</button></div></dialog>
 <script>
 // Paste your Apps Script web app URL here
 const API = 'PASTE_WEB_APP_URL_HERE';
@@ -70,8 +78,28 @@ let editing = false;
 setTimeout(() => $('splash').hidden = true, 2500);
 
 
+let photoFile = null;
+function setPhoto(file) {
+  photoFile = file || null;
+  if ($('preview').src) URL.revokeObjectURL($('preview').src);
+  if (file) $('preview').src = URL.createObjectURL(file); else $('preview').removeAttribute('src');
+  $('preview').hidden = !file;
+}
+for (const [btn, input] of [['openCam', 'cam'], ['openGal', 'gal']]) {
+  $(btn).onclick = () => { $(input).value = ''; $(input).click(); };
+  $(input).onchange = () => { if ($(input).files[0]) setPhoto($(input).files[0]); };
+}
+const ask = text => new Promise(done => {
+  $('askText').textContent = text;
+  const close = answer => { $('ask').close(); done(answer); };
+  $('yes').onclick = () => close(true);
+  $('no').onclick = () => close(false);
+  $('ask').oncancel = () => done(false);
+  $('ask').showModal();
+});
+
 function fill(v) {
-  $('cam').value = '';
+  setPhoto(null);
   FIELDS.forEach(k => $(k).value = v[k] || '');
   id = v.id || Date.now().toString(36);
   if (!$('date').value && !editing) $('date').value = today();
@@ -130,7 +158,7 @@ $('f').onsubmit = async e => {
     const visit = Object.fromEntries(FIELDS.map(k => [k, $(k).value.trim()]));
     visit.id = id;
     visit.rating = '';
-    if ($('cam').files[0]) visit.photo = await shrink($('cam').files[0]);
+    if (photoFile) visit.photo = await shrink(photoFile);
     await call({ action: 'save', visit });
     if (!editing) store('draft', '{}');
     loadDraft();
@@ -171,9 +199,9 @@ async function history_() {
         show('log'); scrollTo(0, 0);
       });
       btn('🗑️', 'Delete', async () => {
-        if (!confirm(`Delete the visit to ${temple} on ${date}?`)) return;
+        if (!await ask(`Delete the visit to ${temple} on ${date}?`)) return;
         try { await call({ action: 'delete', id: vid }); history_(); }
-        catch (err) { alert('Not deleted: ' + err.message); }
+        catch (err) { $('msg').textContent = 'Not deleted: ' + err.message; scrollTo(0, 0); }
       });
       a.append(acts);
       $('list').append(a);
