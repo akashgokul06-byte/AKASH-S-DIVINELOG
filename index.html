@@ -51,7 +51,9 @@ nav{box-shadow:none}
 <main>
 <form id="f">
 <section><label>Temple name <input id="temple" placeholder="🔱 Enter temple name" required></label>
-<label>Location / Place <input id="place" placeholder="📍 Enter place" required></label></section>
+<label>Location / Place <input id="place" placeholder="📍 Enter place" required></label>
+<span class="cap">Map location (optional)</span><input id="gps" type="hidden"><small id="pinText"></small>
+<div class="row"><button type="button" id="pinNow">📌 Pin here</button><button type="button" id="pinOff">✕ Remove</button></div></section>
 <section><span class="cap">Darshan timings</span>
 <label>Date <input id="date" type="date" required></label>
 <div class="row"><div><label>Entry time (optional) <input id="entry" type="time"></label></div>
@@ -73,7 +75,7 @@ nav{box-shadow:none}
 // Paste your Apps Script web app URL here
 const API = 'PASTE_WEB_APP_URL_HERE';
 const $ = id => document.getElementById(id);
-const FIELDS = ['temple','place','rate','date','entry','exit','history'];
+const FIELDS = ['temple','place','rate','date','entry','exit','history','gps'];
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} };
 let id = Date.now().toString(36);
 
@@ -82,6 +84,23 @@ let editing = false;
 setTimeout(() => $('splash').hidden = true, 2500);
 
 
+let noPin = false;
+const paintPin = text => $('pinText').textContent = text || ($('gps').value ? '📍 Pinned: ' + $('gps').value : 'Not pinned');
+function pin() {
+  if (!navigator.geolocation) return paintPin('Location is not available on this phone');
+  const at = id, wasEditing = editing;
+  noPin = false;
+  paintPin('Finding your location…');
+  navigator.geolocation.getCurrentPosition(pos => {
+    if (id !== at || editing !== wasEditing || noPin) return;
+    $('gps').value = pos.coords.latitude.toFixed(6) + ',' + pos.coords.longitude.toFixed(6);
+    paintPin();
+    saveDraft();
+  }, () => paintPin('Could not get location. Turn on GPS, allow permission and tap Pin here'), { enableHighAccuracy: true, timeout: 15000 });
+}
+$('pinNow').onclick = pin;
+$('pinOff').onclick = () => { noPin = true; $('gps').value = ''; paintPin(); saveDraft(); };
+$('temple').addEventListener('focus', () => { if (!editing && !noPin && !$('gps').value) pin(); });
 let photoFile = null;
 function setPhoto(file) {
   photoFile = file || null;
@@ -104,15 +123,17 @@ const ask = text => new Promise(done => {
 
 function fill(v) {
   setPhoto(null);
+  noPin = false;
   FIELDS.forEach(k => $(k).value = v[k] || '');
   id = v.id || Date.now().toString(36);
+  paintPin();
   if (!$('date').value && !editing) $('date').value = today();
 }
 function loadDraft() {
   editing = false;
   const d = JSON.parse(store('draft') || '{}');
   // an empty draft from an earlier day gets today's date
-  if (!d.temple) d.date = '';
+  if (!d.temple) d.date = d.gps = '';
   fill(d);
   $('cancel').hidden = true;
 }
@@ -181,7 +202,7 @@ async function history_() {
     const { rows } = await call({ action: 'list' });
     $('list').textContent = rows.length ? '' : 'No visits yet. Use Log it to add one.';
     rows.sort((x, y) => (y[1] + y[6]).localeCompare(x[1] + x[6])).forEach(r => {
-      const [vid, date, temple, place, rate, , entry, exit, hist, photo] = r;
+      const [vid, date, temple, place, rate, , entry, exit, hist, photo, gps] = r;
       const a = document.createElement('article');
       const h = document.createElement('h3');
       h.textContent = temple;
@@ -190,6 +211,11 @@ async function history_() {
         const l = document.createElement('a');
         l.href = photo; l.target = '_blank'; l.textContent = 'View history photo';
         a.append(document.createElement('br'), l);
+      }
+      if (gps) {
+        const m = document.createElement('a');
+        m.href = 'https://www.google.com/maps?q=' + encodeURIComponent(gps); m.target = '_blank'; m.textContent = '🗺️ Open in Maps';
+        a.append(document.createElement('br'), m);
       }
       const acts = document.createElement('div');
       acts.className = 'acts';
@@ -200,7 +226,7 @@ async function history_() {
       };
       btn('✏️', 'Edit', () => {
         editing = true;
-        fill({ id: vid, date, temple, place, rate, entry, exit, history: hist });
+        fill({ id: vid, date, temple, place, rate, entry, exit, history: hist, gps });
         $('cancel').hidden = false;
         show('log'); scrollTo(0, 0);
       });
