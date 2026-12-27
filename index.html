@@ -40,6 +40,12 @@ dialog::backdrop{background:#2b1208aa}
 nav{box-shadow:none}
 #closeMenu{width:44px;display:block;margin:0 0 8px auto}
 *,::placeholder{text-transform:uppercase!important}
+#periods{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}#periods button{width:auto;padding:6px 12px;border-radius:20px;font-size:.8rem}
+table{width:100%;border-collapse:collapse;background:var(--card);font-size:.82rem}
+th{background:#7a3412;color:#fff;text-align:left}th,td{padding:7px 5px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+td:first-child{white-space:nowrap}td button{width:34px;padding:4px;margin:0 0 4px}
+.detail td{white-space:pre-wrap}
+#counts{display:flex;gap:8px;margin:8px 0}#counts section{flex:1;text-align:center;margin:0;padding:8px}#counts strong{display:block;font-size:1.5rem}
 </style>
 </head>
 <body>
@@ -48,7 +54,7 @@ nav{box-shadow:none}
 <div><h1>AKASH'S DIVINELOG</h1><small>Log every temple visit &amp; sacred history</small></div><img src="shiva.png" alt=""></header>
 <div class="beads"></div>
 <div id="shade" hidden></div>
-<nav id="menu" hidden><button id="closeMenu" type="button" aria-label="Close menu">✕</button><img src="logo.png" alt="Logo"><button id="goLog">🔱 Log it</button><button id="goHist">📜 History</button></nav>
+<nav id="menu" hidden><button id="closeMenu" type="button" aria-label="Close menu">✕</button><img src="logo.png" alt="Logo"><button id="goLog">🔱 Log it</button><button id="goHist">📜 History</button><button id="goStats">📊 Analytics</button></nav>
 <main>
 <form id="f">
 <section><label>Temple name <input id="temple" placeholder="🔱 Enter temple name" required></label>
@@ -69,7 +75,11 @@ nav{box-shadow:none}
 <button id="cancel" type="button" hidden>Cancel edit</button>
 </form>
 <p id="msg" role="status"></p>
-<div id="hist" hidden><h3>History</h3><div id="list"></div></div>
+<div id="hist" hidden><h3 id="title">History</h3>
+<input id="q" type="search" placeholder="🔍 Search temple or place">
+<div id="periods"><button type="button" data-p="all" class="pick">All</button><button type="button" data-p="month">This month</button><button type="button" data-p="last">Last month</button><button type="button" data-p="year">This year</button><button type="button" data-p="custom">Custom</button></div>
+<div class="row" id="range" hidden><label>From <input id="from" type="date"></label><label>To <input id="to" type="date"></label></div>
+<div id="counts"></div><p id="status"></p><div id="list"></div></div>
 </main>
 <dialog id="ask"><p id="askText"></p><div class="row"><button id="no" type="button">Keep</button><button id="yes" type="button" class="pick">🗑️ Delete</button></div></dialog>
 <script src="config.js"></script>
@@ -141,17 +151,21 @@ const saveDraft = () => { if (!editing) store('draft', JSON.stringify(Object.fro
 $('f').addEventListener('input', saveDraft);
 loadDraft();
 
+let view = 'hist', period = 'all', all = [];
 function show(page) {
   setMenu(false);
   $('msg').textContent = '';
   $('f').hidden = page !== 'log';
-  $('hist').hidden = page !== 'hist';
+  $('hist').hidden = page === 'log';
+  view = page;
+  $('title').textContent = page === 'stats' ? 'Analytics' : 'History';
 }
 const setMenu = open => { $('menu').hidden = $('shade').hidden = !open; };
 $('burger').onclick = () => setMenu(true);
 $('shade').onclick = $('closeMenu').onclick = () => setMenu(false);
 $('goLog').onclick = () => { if (editing) loadDraft(); show('log'); };
 $('goHist').onclick = () => { show('hist'); history_(); };
+$('goStats').onclick = () => { show('stats'); history_(); };
 $('cancel').onclick = () => { loadDraft(); show('hist'); };
 
 // Tapping an empty date or time fills in the current value; you can then change it
@@ -201,52 +215,111 @@ $('f').onsubmit = async e => {
   $('save').disabled = false;
 };
 
+const nice = d => d.split('-').reverse().join('-');
 async function history_() {
-  $('list').textContent = 'Loading…';
+  $('list').textContent = $('counts').textContent = '';
+  $('status').textContent = 'Loading…';
   try {
-    const { rows } = await call({ action: 'list' });
-    $('list').textContent = rows.length ? '' : 'No visits yet. Use Log it to add one.';
-    rows.sort((x, y) => (y[1] + y[6]).localeCompare(x[1] + x[6])).forEach(r => {
-      const [vid, date, temple, place, rate, , entry, exit, hist, photo, gps] = r;
-      const a = document.createElement('article');
-      const h = document.createElement('h3');
-      h.textContent = temple;
-      a.append(h, `📍 ${place}\n${date}${entry ? ', in ' + entry : ''}${exit ? ', out ' + exit : ''}` + (rate ? `, ₹${rate}` : '') + (hist ? '\n' + hist : ''));
-      if (photo) {
-        const l = document.createElement('a');
-        l.href = photo; l.target = '_blank'; l.textContent = 'View history photo';
-        a.append(document.createElement('br'), l);
-      }
-      if (gps) {
-        const m = document.createElement('a');
-        m.href = 'https://www.google.com/maps?q=' + encodeURIComponent(gps); m.target = '_blank'; m.textContent = '🗺️ Open in Maps';
-        a.append(document.createElement('br'), m);
-      }
-      const acts = document.createElement('div');
-      acts.className = 'acts';
-      const btn = (icon, label, fn) => {
-        const b = document.createElement('button');
-        b.textContent = icon; b.ariaLabel = b.title = label; b.onclick = fn;
-        acts.append(b);
-      };
-      btn('✏️', 'Edit', () => {
-        editing = true;
-        fill({ id: vid, date, temple, place, rate, entry, exit, history: hist, gps });
-        $('cancel').hidden = false;
-        show('log'); scrollTo(0, 0);
-      });
-      btn('🗑️', 'Delete', async () => {
-        if (!await ask(`Delete the visit to ${temple} on ${date}?`)) return;
-        try { await call({ action: 'delete', id: vid }); history_(); }
-        catch (err) { $('msg').textContent = 'Not deleted: ' + err.message; scrollTo(0, 0); }
-      });
-      a.append(acts);
-      $('list').append(a);
-    });
+    all = (await call({ action: 'list' })).rows.sort((x, y) => (y[1] + y[6]).localeCompare(x[1] + x[6]));
+    render();
   } catch (err) {
-    $('list').textContent = 'Could not load: ' + err.message;
+    $('status').textContent = 'Could not load: ' + err.message;
   }
 }
+
+function filtered() {
+  const q = $('q').value.trim().toUpperCase();
+  const now = new Date();
+  const month = back => new Date(now.getFullYear(), now.getMonth() - back, 1).toLocaleDateString('en-CA').slice(0, 7);
+  return all.filter(r => {
+    const d = r[1];
+    if (q && !(r[2] + ' ' + r[3]).toUpperCase().includes(q)) return false;
+    if (period === 'month') return d.startsWith(month(0));
+    if (period === 'last') return d.startsWith(month(1));
+    if (period === 'year') return d.startsWith(String(now.getFullYear()));
+    if (period === 'custom') return (!$('from').value || d >= $('from').value) && (!$('to').value || d <= $('to').value);
+    return true;
+  });
+}
+
+function table(heads) {
+  const t = document.createElement('table');
+  const tr = t.insertRow();
+  heads.forEach(h => tr.append(Object.assign(document.createElement('th'), { textContent: h })));
+  $('list').append(t);
+  return t;
+}
+const cells = (t, values) => {
+  const tr = t.insertRow();
+  values.forEach(v => tr.insertCell().textContent = v);
+  return tr;
+};
+
+function render() {
+  const rows = filtered();
+  $('list').textContent = $('counts').textContent = '';
+  $('status').textContent = rows.length ? '' : 'No visits found';
+  const unique = i => new Set(rows.map(r => r[i].trim().toUpperCase())).size;
+  [['Visits', rows.length], ['Temples', new Set(rows.map(r => (r[2] + '|' + r[3]).toUpperCase())).size], ['Places', unique(3)]].forEach(([name, n]) => {
+    const box = document.createElement('section');
+    box.append(Object.assign(document.createElement('strong'), { textContent: n }), name);
+    $('counts').append(box);
+  });
+  if (!rows.length) return;
+
+  if (view === 'stats') {
+    const groups = {};
+    rows.forEach(r => {
+      const key = (r[2] + '|' + r[3]).toUpperCase();
+      (groups[key] = groups[key] || { temple: r[2], place: r[3], n: 0 }).n++;
+    });
+    const t = table(['Temple', 'Place', 'Count']);
+    Object.values(groups).sort((x, y) => y.n - x.n).forEach(g => cells(t, [g.temple, g.place, g.n]));
+    return;
+  }
+
+  const t = table(['Date', 'Temple', 'Place', '']);
+  rows.forEach(([vid, date, temple, place, rate, , entry, exit, hist, photo, gps]) => {
+    const tr = cells(t, [nice(date), temple, place]);
+    const acts = tr.insertCell();
+    const btn = (icon, label, fn) => {
+      const b = document.createElement('button');
+      b.textContent = icon; b.ariaLabel = b.title = label;
+      b.onclick = e => { e.stopPropagation(); fn(); };
+      acts.append(b);
+    };
+    btn('✏️', 'Edit', () => {
+      editing = true;
+      fill({ id: vid, date, temple, place, rate, entry, exit, history: hist, gps });
+      $('cancel').hidden = false;
+      show('log'); scrollTo(0, 0);
+    });
+    btn('🗑️', 'Delete', async () => {
+      if (!await ask(`Delete the visit to ${temple} on ${nice(date)}?`)) return;
+      try { await call({ action: 'delete', id: vid }); history_(); }
+      catch (err) { $('status').textContent = 'Not deleted: ' + err.message; }
+    });
+
+    // Tap a row to see the other details
+    const more = t.insertRow();
+    more.className = 'detail'; more.hidden = true;
+    const td = more.insertCell();
+    td.colSpan = 4;
+    td.append([entry && 'In: ' + entry, exit && 'Out: ' + exit, rate && 'Ticket: ₹' + rate, hist].filter(Boolean).join('\n') || 'No other details');
+    const link = (href, text) => td.append(document.createElement('br'), Object.assign(document.createElement('a'), { href, target: '_blank', textContent: text }));
+    if (photo) link(photo, 'View history photo');
+    if (gps) link('https://www.google.com/maps?q=' + encodeURIComponent(gps), '🗺️ Open in Maps');
+    tr.onclick = () => more.hidden = !more.hidden;
+  });
+}
+
+document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => {
+  period = b.dataset.p;
+  document.querySelectorAll('[data-p]').forEach(x => x.classList.toggle('pick', x === b));
+  $('range').hidden = period !== 'custom';
+  render();
+});
+['q', 'from', 'to'].forEach(k => $(k).oninput = render);
 </script>
 </body>
 </html>
