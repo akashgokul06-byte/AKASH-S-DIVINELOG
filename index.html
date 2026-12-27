@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AKASH'S DIVINELOG</title>
+<link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#6b2d0c">
+<style>
+:root{--bg:#fbf1dc;--card:#fffaf0;--ink:#3a1c0b;--brown:#6b2d0c;--line:#d9bd8a;--saffron:#c8650f;color-scheme:light}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+.beads{height:12px;background:radial-gradient(circle,#a4522a 0 3px,#5a230c 4px 5px,transparent 6px) 0 0/12px 12px repeat-x}
+header{display:flex;align-items:center;gap:8px;padding:12px;background:#f8e3b4;text-align:center}
+header div{flex:1}h1{font-size:1.15rem;margin:0;color:var(--brown)}small{display:block}
+header img{width:48px;height:48px;mix-blend-mode:multiply}
+#burger{width:48px;height:40px;border:0;background:none;padding:0;position:relative}
+#burger i{display:block;height:6px;margin:5px 2px;border-radius:50%/60%;background:#fff;box-shadow:0 1px 3px #6b2d0c99}
+#burger b{position:absolute;left:17px;top:13px;width:14px;height:14px;border-radius:50%;background:#b3201a}
+nav{position:fixed;inset:0 30% 0 0;max-width:280px;background:var(--card);box-shadow:0 0 0 100vmax #0007;padding:20px;z-index:5;text-align:center}
+nav img{width:150px}nav button{margin-top:10px;font-weight:700}
+main{max-width:34rem;margin:auto;padding:14px}
+section,article{background:var(--card);border:1px solid #ecd9b0;border-radius:12px;padding:12px;margin-bottom:12px;box-shadow:0 2px 6px #6b2d0c1a}
+label,.cap{display:block;font-weight:700;color:var(--brown);margin-top:8px;font-size:.85rem;text-transform:uppercase}
+input,textarea,button{width:100%;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:4px;text-transform:none}
+.row{display:flex;gap:10px}.row>*{flex:1;min-width:0}
+.upload{border:5px dotted #7a3412;border-radius:12px;padding:10px}
+#save{background:linear-gradient(#e07c18,#b95708);color:#fff;font-weight:700;border:5px dotted #7a3412;margin-top:12px}
+article{white-space:pre-wrap;overflow-wrap:anywhere}h3{margin:0;color:var(--brown)}
+.acts{display:flex;gap:8px;justify-content:flex-end}.acts button{width:44px}
+a{color:var(--saffron)}#msg{font-weight:700;text-align:center}
+#splash{position:fixed;inset:0;z-index:9;background:#2b1208}
+#splash img{width:100%;height:100%;object-fit:cover}
+#splash h2{position:absolute;bottom:8%;left:0;right:0;margin:0;text-align:center;color:#ffd36b;font:700 1.7rem Georgia,serif;text-shadow:0 2px 8px #000}
+</style>
+</head>
+<body>
+<div id="splash"><img src="splash.jpg" alt="Temple gopuram"><h2>AKASH'S DIVINELOG</h2></div>
+<header><button id="burger" aria-label="Menu"><i></i><i></i><i></i><b></b></button>
+<div><h1>AKASH'S DIVINELOG</h1><small>Log every temple visit &amp; sacred history</small></div><img src="shiva.png" alt=""></header>
+<div class="beads"></div>
+<nav id="menu" hidden><img src="logo.png" alt="Logo"><button id="goLog">🔱 Log it</button><button id="goHist">📜 History</button></nav>
+<main>
+<form id="f">
+<section><label>Passcode <input id="key" type="password" required></label>
+<label>Temple name <input id="temple" placeholder="🔱 Enter temple name" required></label>
+<label>Location / Place <input id="place" placeholder="📍 Enter place" required></label></section>
+<section><span class="cap">Darshan timings</span>
+<label>Date <input id="date" type="date" required></label>
+<div class="row"><div><label>Entry time (optional) <input id="entry" type="time"></label></div>
+<div><label>Exit time (optional) <input id="exit" type="time"></label></div></div>
+<label>Ticket rate (₹) <input id="rate" type="number" min="0"></label></section>
+<label class="upload">📷 Temple history &amp; inscription photo <input id="cam" type="file" accept="image/*" capture="environment"></label>
+<label>Temple history &amp; notes <textarea id="history" rows="5" placeholder="Sthala puranam, architecture, your experience…"></textarea></label>
+<button id="save">ॐ Save sacred visit</button>
+<button id="cancel" type="button" hidden>Cancel edit</button>
+</form>
+<p id="msg" role="status"></p>
+<div id="hist" hidden><h3>History</h3><div id="list"></div></div>
+</main>
+<script>
+// Paste your Apps Script web app URL here
+const API = 'PASTE_WEB_APP_URL_HERE';
+const $ = id => document.getElementById(id);
+const FIELDS = ['temple','place','rate','date','entry','exit','history'];
+const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} };
+let id = Date.now().toString(36);
+
+const today = () => new Date().toLocaleDateString('en-CA');
+let editing = false;
+setTimeout(() => $('splash').hidden = true, 2500);
+
+
+function fill(v) {
+  $('cam').value = '';
+  FIELDS.forEach(k => $(k).value = v[k] || '');
+  id = v.id || Date.now().toString(36);
+  if (!$('date').value && !editing) $('date').value = today();
+}
+function loadDraft() {
+  editing = false;
+  const d = JSON.parse(store('draft') || '{}');
+  // an empty draft from an earlier day gets today's date
+  if (!d.temple) d.date = '';
+  fill(d);
+  $('cancel').hidden = true;
+}
+const saveDraft = () => { if (!editing) store('draft', JSON.stringify(Object.fromEntries([['id', id], ...FIELDS.map(k => [k, $(k).value])]))); };
+$('f').addEventListener('input', saveDraft);
+$('key').value = store('key') || '';
+loadDraft();
+
+function show(page) {
+  $('menu').hidden = true;
+  $('msg').textContent = '';
+  $('f').hidden = page !== 'log';
+  $('hist').hidden = page !== 'hist';
+}
+$('burger').onclick = () => $('menu').hidden = !$('menu').hidden;
+$('goLog').onclick = () => { if (editing) loadDraft(); show('log'); };
+$('goHist').onclick = () => { show('hist'); history_(); };
+$('cancel').onclick = () => { loadDraft(); show('hist'); };
+
+// Tapping an empty date or time fills in the current value; you can then change it
+['date', 'entry', 'exit'].forEach(k => ['pointerdown', 'focus'].forEach(ev => $(k).addEventListener(ev, () => {
+  if ($(k).value) return;
+  $(k).value = k === 'date' ? today() : new Date().toTimeString().slice(0, 5);
+  saveDraft();
+})));
+
+async function call(body) {
+  const res = await fetch(API, { method: 'POST', body: JSON.stringify({ ...body, key: $('key').value }) });
+  const data = await res.json();
+  if (data.error) throw new Error(data.error);
+  store('key', $('key').value);
+  return data;
+}
+
+async function shrink(file) {
+  const img = await createImageBitmap(file);
+  const s = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = img.width * s; c.height = img.height * s;
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', .8).split(',')[1];
+}
+
+$('f').onsubmit = async e => {
+  e.preventDefault();
+  $('save').disabled = true;
+  $('msg').textContent = 'Saving…';
+  try {
+    const visit = Object.fromEntries(FIELDS.map(k => [k, $(k).value.trim()]));
+    visit.id = id;
+    visit.rating = '';
+    if ($('cam').files[0]) visit.photo = await shrink($('cam').files[0]);
+    await call({ action: 'save', visit });
+    if (!editing) store('draft', '{}');
+    loadDraft();
+    $('msg').textContent = 'Visit saved';
+  } catch (err) {
+    $('msg').textContent = 'Not saved: ' + err.message + '. Your entry is still here.';
+  }
+  $('save').disabled = false;
+};
+
+async function history_() {
+  if (!$('key').value) { show('log'); $('msg').textContent = 'Enter your passcode first'; return; }
+  $('list').textContent = 'Loading…';
+  try {
+    const { rows } = await call({ action: 'list' });
+    $('list').textContent = rows.length ? '' : 'No visits yet. Use Log it to add one.';
+    rows.sort((x, y) => (y[1] + y[6]).localeCompare(x[1] + x[6])).forEach(r => {
+      const [vid, date, temple, place, rate, , entry, exit, hist, photo] = r;
+      const a = document.createElement('article');
+      const h = document.createElement('h3');
+      h.textContent = temple;
+      a.append(h, `📍 ${place}\n${date}${entry ? ', in ' + entry : ''}${exit ? ', out ' + exit : ''}` + (rate ? `, ₹${rate}` : '') + (hist ? '\n' + hist : ''));
+      if (photo) {
+        const l = document.createElement('a');
+        l.href = photo; l.target = '_blank'; l.textContent = 'View history photo';
+        a.append(document.createElement('br'), l);
+      }
+      const acts = document.createElement('div');
+      acts.className = 'acts';
+      const btn = (icon, label, fn) => {
+        const b = document.createElement('button');
+        b.textContent = icon; b.ariaLabel = b.title = label; b.onclick = fn;
+        acts.append(b);
+      };
+      btn('✏️', 'Edit', () => {
+        editing = true;
+        fill({ id: vid, date, temple, place, rate, entry, exit, history: hist });
+        $('cancel').hidden = false;
+        show('log'); scrollTo(0, 0);
+      });
+      btn('🗑️', 'Delete', async () => {
+        if (!confirm(`Delete the visit to ${temple} on ${date}?`)) return;
+        try { await call({ action: 'delete', id: vid }); history_(); }
+        catch (err) { alert('Not deleted: ' + err.message); }
+      });
+      a.append(acts);
+      $('list').append(a);
+    });
+  } catch (err) {
+    $('list').textContent = 'Could not load: ' + err.message;
+  }
+}
+</script>
+</body>
+</html>
