@@ -209,6 +209,7 @@ $('f').onsubmit = async e => {
     if (!editing) store('draft', '{}');
     loadDraft();
     $('msg').textContent = 'Visit saved';
+    refresh();
   } catch (err) {
     $('msg').textContent = 'Not saved: ' + err.message + '. Your entry is still here.';
   }
@@ -216,14 +217,27 @@ $('f').onsubmit = async e => {
 };
 
 const nice = d => d.split('-').reverse().join('-');
-async function history_() {
-  $('list').textContent = $('counts').textContent = '';
-  $('status').textContent = 'Loading…';
+const sorted = rows => rows.sort((x, y) => (y[1] + y[6]).localeCompare(x[1] + x[6]));
+let loaded = store('visits') != null, latest = 0;
+try { all = JSON.parse(store('visits') || '[]'); } catch (e) { loaded = false; }
+
+// Show the copy on this phone at once, then check the Sheet for changes
+function history_() {
+  if (loaded) render();
+  else { $('list').textContent = $('counts').textContent = ''; $('status').textContent = 'Loading…'; }
+  refresh();
+}
+async function refresh() {
+  const turn = ++latest;
   try {
-    all = (await call({ action: 'list' })).rows.sort((x, y) => (y[1] + y[6]).localeCompare(x[1] + x[6]));
-    render();
+    const rows = sorted((await call({ action: 'list' })).rows);
+    if (turn !== latest) return;
+    const changed = !loaded || JSON.stringify(rows) !== JSON.stringify(all);
+    all = rows; loaded = true;
+    store('visits', JSON.stringify(all));
+    if (changed && view !== 'log') render();
   } catch (err) {
-    $('status').textContent = 'Could not load: ' + err.message;
+    if (turn === latest) $('status').textContent = (loaded ? 'Showing saved copy. ' : 'Could not load: ') + err.message;
   }
 }
 
@@ -273,6 +287,23 @@ function render() {
       const key = (r[2] + '|' + r[3]).toUpperCase();
       (groups[key] = groups[key] || { temple: r[2], place: r[3], n: 0 }).n++;
     });
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    // Shows the winner, or all winners when there is a tie
+    const top = (title, keys, label) => {
+      const count = {};
+      keys.forEach(k => count[k] = (count[k] || 0) + 1);
+      const max = Math.max(...Object.values(count));
+      const best = Object.keys(count).filter(k => count[k] === max).sort().reverse();
+      const card = document.createElement('section');
+      card.append(Object.assign(document.createElement('span'), { className: 'cap', textContent: title }),
+        best.slice(0, 3).map(label).join(', ') + (best.length > 3 ? ` + ${best.length - 3} more` : '') + ` (${max} visit${max > 1 ? 's' : ''}${best.length > 1 ? ' each' : ''})`);
+      $('list').append(card);
+    };
+    top('📅 Most visited day', rows.map(r => r[1]), k => `${+k.slice(8)} ${months[k.slice(5, 7) - 1]} ${k.slice(0, 4)}`);
+    top('🗓️ Most visited month', rows.map(r => r[1].slice(0, 7)), k => `${months[k.slice(5) - 1]} ${k.slice(0, 4)}`);
+    top('📆 Most visited year', rows.map(r => r[1].slice(0, 4)), k => k);
+    top('🛕 Most visited temple', rows.map(r => (r[2] + ', ' + r[3]).toUpperCase()), k => k);
+    extras(rows, months);
     const t = table(['Temple', 'Place', 'Count']);
     Object.values(groups).sort((x, y) => y.n - x.n).forEach(g => cells(t, [g.temple, g.place, g.n]));
     return;
@@ -299,7 +330,12 @@ function render() {
     });
     btn('🗑️', 'Delete', async () => {
       if (!await ask(`Delete the visit to ${temple} on ${nice(date)}?`)) return;
-      try { await call({ action: 'delete', id: vid }); history_(); }
+      try {
+        await call({ action: 'delete', id: vid });
+        all = all.filter(r => r[0] !== vid);
+        store('visits', JSON.stringify(all));
+        history_();
+      }
       catch (err) { $('status').textContent = 'Not deleted: ' + err.message; }
     });
 
@@ -316,6 +352,66 @@ function render() {
   });
 }
 
+function extras(rows, months) {
+  const card = (title, text) => {
+    const c = document.createElement('section');
+    c.style.whiteSpace = 'pre-wrap';
+    c.append(Object.assign(document.createElement('span'), { className: 'cap', textContent: title }), text);
+    $('list').append(c);
+  };
+  const key = r => (r[2] + ', ' + r[3]).trim().toUpperCase();
+  const tally = list => list.reduce((o, k) => (o[k] = (o[k] || 0) + 1, o), {});
+  const top5 = list => Object.entries(tally(list)).sort((a, b) => b[1] - a[1]).slice(0, 5)
+    .map(([k, n], i) => `${i + 1}. ${k} (${n})`).join('\n');
+  card('🏆 Top 5 temples', top5(rows.map(key)));
+  card('📍 Top 5 places', top5(rows.map(r => r[3].trim().toUpperCase())));
+
+  const mins = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+  const hm = m => `${Math.floor(m / 60)} h ${Math.round(m % 60)} min`;
+  const timed = rows.filter(r => r[6] && r[7] && mins(r[7]) >= mins(r[6])).map(r => [mins(r[7]) - mins(r[6]), r]);
+  const total = timed.reduce((sum, x) => sum + x[0], 0);
+  const longest = timed.slice().sort((a, b) => b[0] - a[0])[0];
+  card('⏳ Time spent', longest
+    ? `Total: ${hm(total)}\nAverage: ${hm(total / timed.length)}\nLongest: ${hm(longest[0])}, ${longest[1][2]}, ${nice(longest[1][1])}`
+    : 'Add entry and exit times to see this');
+  const slots = rows.filter(r => r[6]).map(r => mins(r[6]) < 720 ? 'Morning' : mins(r[6]) < 960 ? 'Afternoon' : 'Evening');
+  const fav = Object.entries(tally(slots)).sort((a, b) => b[1] - a[1]);
+  card('🌅 Favourite time', fav.length ? fav.filter(f => f[1] === fav[0][1]).map(f => f[0]).join(', ') : 'Add entry times to see this');
+
+  // The cards below use all visits, whatever filter is chosen
+  const today_ = today(), year = today_.slice(0, 4), month = today_.slice(0, 7);
+  const spend = start => all.filter(r => r[1].startsWith(start)).reduce((sum, r) => sum + (+r[4] || 0), 0);
+  card('🎟️ Ticket spend', `This month: ₹${spend(month)}\nThis year: ₹${spend(year)}`);
+
+  const first = {}, last = {};
+  all.forEach(r => {
+    const k = key(r);
+    if (!first[k] || r[1] < first[k]) first[k] = r[1];
+    if (!last[k] || r[1] > last[k]) last[k] = r[1];
+  });
+  const fresh = Object.keys(first).filter(k => first[k].startsWith(year));
+  card(`✨ New temples in ${year} (${fresh.length})`, fresh.join('\n') || 'None yet');
+  const cut = new Date();
+  cut.setMonth(cut.getMonth() - 6);
+  const old = Object.keys(last).filter(k => last[k] < cut.toLocaleDateString('en-CA'));
+  card('🕰️ Not visited in 6 months', old.map(k => `${k} (${nice(last[k])})`).join('\n') || 'None');
+
+  const visited = new Set(all.map(r => r[1].slice(0, 7)));
+  const d = new Date(+year, +month.slice(5) - 1, 1);
+  const tag = () => d.toLocaleDateString('en-CA').slice(0, 7);
+  if (!visited.has(tag())) d.setMonth(d.getMonth() - 1);
+  let streak = 0;
+  while (visited.has(tag())) { streak++; d.setMonth(d.getMonth() - 1); }
+  card('🔥 Streak', `${streak} month${streak === 1 ? '' : 's'} in a row`);
+
+  const perMonth = months.map((m, i) => rows.filter(r => +r[1].slice(5, 7) === i + 1).length);
+  const max = Math.max(...perMonth, 1);
+  const chart = document.createElement('section');
+  chart.innerHTML = '<span class="cap">📊 Visits by month</span>' + perMonth.map((n, i) =>
+    `<div style="display:flex;gap:8px;align-items:center"><span style="width:2.8em">${months[i]}</span><span style="flex:1"><span style="display:block;height:12px;width:${n / max * 100}%;background:#c8650f;border-radius:6px"></span></span><span style="width:2em">${n}</span></div>`).join('');
+  $('list').append(chart);
+}
+
 document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => {
   period = b.dataset.p;
   document.querySelectorAll('[data-p]').forEach(x => x.classList.toggle('pick', x === b));
@@ -323,6 +419,7 @@ document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => {
   render();
 });
 ['q', 'from', 'to'].forEach(k => $(k).oninput = render);
+refresh(); // fetch as soon as the app opens
 </script>
 </body>
 </html>
