@@ -1,12 +1,9 @@
-// Set PASSCODE in Project Settings > Script Properties.
 const HEAD = ['ID','Date','Temple','Place','Ticket rate','Rating','Entry','Exit','History','Photo'];
 
 function doPost(e) {
   const lock = LockService.getScriptLock();
   try {
     const d = JSON.parse(e.postData.contents);
-    const key = PropertiesService.getScriptProperties().getProperty('PASSCODE');
-    if (!key || d.key !== key) return out({ error: 'Wrong passcode' });
     lock.waitLock(30000);
     const sh = sheet();
     const rows = sh.getDataRange().getDisplayValues().slice(1);

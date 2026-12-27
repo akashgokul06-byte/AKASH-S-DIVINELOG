@@ -42,8 +42,7 @@ a{color:var(--saffron)}#msg{font-weight:700;text-align:center}
 <nav id="menu" hidden><img src="logo.png" alt="Logo"><button id="goLog">🔱 Log it</button><button id="goHist">📜 History</button></nav>
 <main>
 <form id="f">
-<section><label>Passcode <input id="key" type="password" required></label>
-<label>Temple name <input id="temple" placeholder="🔱 Enter temple name" required></label>
+<section><label>Temple name <input id="temple" placeholder="🔱 Enter temple name" required></label>
 <label>Location / Place <input id="place" placeholder="📍 Enter place" required></label></section>
 <section><span class="cap">Darshan timings</span>
 <label>Date <input id="date" type="date" required></label>
@@ -87,7 +86,6 @@ function loadDraft() {
 }
 const saveDraft = () => { if (!editing) store('draft', JSON.stringify(Object.fromEntries([['id', id], ...FIELDS.map(k => [k, $(k).value])]))); };
 $('f').addEventListener('input', saveDraft);
-$('key').value = store('key') || '';
 loadDraft();
 
 function show(page) {
@@ -109,10 +107,9 @@ $('cancel').onclick = () => { loadDraft(); show('hist'); };
 })));
 
 async function call(body) {
-  const res = await fetch(API, { method: 'POST', body: JSON.stringify({ ...body, key: $('key').value }) });
+  const res = await fetch(API, { method: 'POST', body: JSON.stringify({ ...body }) });
   const data = await res.json();
   if (data.error) throw new Error(data.error);
-  store('key', $('key').value);
   return data;
 }
 
@@ -145,7 +142,6 @@ $('f').onsubmit = async e => {
 };
 
 async function history_() {
-  if (!$('key').value) { show('log'); $('msg').textContent = 'Enter your passcode first'; return; }
   $('list').textContent = 'Loading…';
   try {
     const { rows } = await call({ action: 'list' });
