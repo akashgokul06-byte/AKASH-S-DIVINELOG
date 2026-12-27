@@ -39,6 +39,7 @@ dialog::backdrop{background:#2b1208aa}
 #shade{position:fixed;inset:0;background:#0007;z-index:4}
 nav{box-shadow:none}
 #closeMenu{width:44px;display:block;margin:0 0 8px auto}
+*,::placeholder{text-transform:uppercase!important}
 </style>
 </head>
 <body>
@@ -71,9 +72,8 @@ nav{box-shadow:none}
 <div id="hist" hidden><h3>History</h3><div id="list"></div></div>
 </main>
 <dialog id="ask"><p id="askText"></p><div class="row"><button id="no" type="button">Keep</button><button id="yes" type="button" class="pick">🗑️ Delete</button></div></dialog>
+<script src="config.js"></script>
 <script>
-// Paste your Apps Script web app URL here
-const API = 'PASTE_WEB_APP_URL_HERE';
 const $ = id => document.getElementById(id);
 const FIELDS = ['temple','place','rate','date','entry','exit','history','gps'];
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} };
@@ -162,8 +162,12 @@ $('cancel').onclick = () => { loadDraft(); show('hist'); };
 })));
 
 async function call(body) {
-  const res = await fetch(API, { method: 'POST', body: JSON.stringify({ ...body }) });
-  const data = await res.json();
+  const url = typeof API === 'string' ? API.trim() : '';
+  if (!url.startsWith('https://script.google.com/') || !url.endsWith('/exec')) throw new Error('Paste your /exec web app URL into config.js');
+  const res = await fetch(url, { method: 'POST', body: JSON.stringify({ ...body }) });
+  let data;
+  try { data = await res.json(); }
+  catch (e) { throw new Error('Script did not respond properly. In Apps Script, set access to Anyone and deploy a new version'); }
   if (data.error) throw new Error(data.error);
   return data;
 }
@@ -184,6 +188,7 @@ $('f').onsubmit = async e => {
   try {
     const visit = Object.fromEntries(FIELDS.map(k => [k, $(k).value.trim()]));
     visit.id = id;
+    ['temple', 'place', 'history'].forEach(k => visit[k] = visit[k].toUpperCase());
     visit.rating = '';
     if (photoFile) visit.photo = await shrink(photoFile);
     await call({ action: 'save', visit });
