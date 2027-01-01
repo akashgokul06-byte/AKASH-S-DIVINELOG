@@ -73,52 +73,35 @@ function makePdf(rows, from, to) {
     .sort((a, b) => (b[1] + b[6]).localeCompare(a[1] + a[6]));
   if (!list.length) return { error: 'No visits in these dates' };
   const nice = d => d.split('-').reverse().join('-');
-  const doc = DocumentApp.create("AKASH'S DIVINELOG report");
-  const body = doc.getBody();
-  const INK = '#3b2412', RED = '#7a1f12', PAPER = '#f3e3bd', FONT = 'IM Fell English';
-  const style = (p, size, color, url) => {
-    p.setLinkUrl(url || null);
-    p.editAsText().setFontFamily(FONT).setFontSize(size).setForegroundColor(color);
-    return p;
-  };
-  const centre = (text, size, color) => style(body.appendParagraph(text), size, color)
-    .setAlignment(DocumentApp.HorizontalAlignment.CENTER);
-  centre("❈ AKASH'S DIVINELOG ❈", 26, RED);
-  centre('A RECORD OF SACRED VISITS', 13, INK);
-  centre((from || to ? (from ? nice(from) : 'START') + ' TO ' + (to ? nice(to) : 'TODAY') : 'ALL VISITS') + ' | TOTAL: ' + list.length, 11, INK);
-  list.forEach((r, n) => {
+  const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const link = (label, url) => '<p><b>' + label + '</b><br><a href="' + esc(url) + '">' + esc(url) + '</a></p>';
+  const cards = list.map((r, n) => {
     const [, date, temple, place, rate, , entry, exit, history, photo, gps] = r;
-    centre('~ ❈ ~', 12, RED);
-    const table = body.appendTable();
-    table.setBorderColor('#8a5a2b').setBorderWidth(1.5);
-    const cell = table.appendTableRow().appendTableCell();
-    cell.setBackgroundColor(PAPER).setPaddingTop(10).setPaddingBottom(10).setPaddingLeft(14).setPaddingRight(14);
-    const head = cell.getChild(0).asParagraph();
-    head.setText((n + 1) + '. ' + temple);
-    style(head, 17, RED);
-    const line = (text, url) => style(cell.appendParagraph(text), 12, url ? RED : INK, url);
-    line('PLACE: ' + place + '\rDATE: ' + nice(date) + (entry ? '\rENTRY: ' + entry : '') + (exit ? '\rEXIT: ' + exit : '') + (rate ? '\rTICKET: ₹' + rate : ''));
-    if (history) line('STHALA HISTORY: ' + history);
-    if (gps) line('➤ OPEN LOCATION IN MAPS', 'https://www.google.com/maps?q=' + gps);
+    const lines = ['PLACE: ' + place, 'DATE: ' + nice(date), entry && 'ENTRY: ' + entry, exit && 'EXIT: ' + exit, rate && 'TICKET: ₹' + rate];
+    let html = '<h2>' + (n + 1) + '. ' + esc(temple) + '</h2><p>' + lines.filter(Boolean).map(esc).join('<br>') + '</p>';
+    if (history) html += '<p>STHALA HISTORY: ' + esc(history).replace(/\n/g, '<br>') + '</p>';
+    if (gps) html += link('LOCATION IN MAPS', 'https://www.google.com/maps?q=' + gps);
     const m = String(photo).match(/[-\w]{25,}/);
     if (m) {
       try {
         DriveApp.getFileById(m[0]).setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-        line('➤ OPEN STHALA HISTORY PHOTO', photo);
-      } catch (e) { line('PHOTO COULD NOT BE SHARED'); }
+        html += link('STHALA HISTORY PHOTO', photo);
+      } catch (e) { html += '<p>PHOTO COULD NOT BE SHARED</p>'; }
     }
-  });
-  doc.saveAndClose();
-  const file = DriveApp.getFileById(doc.getId());
-  const pdf = Utilities.base64Encode(file.getAs('application/pdf').getBytes());
-  file.setTrashed(true);
-  return { pdf: pdf };
+    return '<table width="100%" cellpadding="14" cellspacing="0" border="2" bordercolor="#8a5a2b" bgcolor="#f3e3bd"><tr><td>' + html + '</td></tr></table><p align="center">~ ❈ ~</p>';
+  }).join('');
+  const range = from || to ? (from ? nice(from) : 'START') + ' TO ' + (to ? nice(to) : 'TODAY') : 'ALL VISITS';
+  const page = '<html><head><meta charset="utf-8"><style>body{font-family:Georgia,serif;color:#3b2412}h1,h2{color:#7a1f12}a{color:#7a1f12}</style></head><body>' +
+    '<h1 align="center">❈ AKASH\'S DIVINELOG ❈</h1><p align="center">A RECORD OF SACRED VISITS<br>' + range + ' | TOTAL: ' + list.length + '</p>' + cards + '</body></html>';
+  const pdf = Utilities.newBlob(page, 'text/html', 'report.html').getAs('application/pdf');
+  return { pdf: Utilities.base64Encode(pdf.getBytes()) };
 }
 
-// Run this once from the editor to allow PDF permissions
-function allowPdf() {
-  const doc = DocumentApp.create('permission check');
-  DriveApp.getFileById(doc.getId()).setTrashed(true);
+// Run this from the editor to check that the PDF can be made
+function testPdf() {
+  const rows = sheet().getDataRange().getDisplayValues().slice(1);
+  const result = makePdf(rows, '', '');
+  Logger.log(result.pdf ? 'PDF OK, size ' + result.pdf.length : result.error);
 }
 
 function sheet() {
