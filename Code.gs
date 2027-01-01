@@ -11,6 +11,7 @@ function doPost(e) {
         return r ? [r.geometry.location.lat, r.geometry.location.lng] : null;
       }) });
     }
+    if (d.action === 'resolve') return out(resolve(d.text));
     lock.waitLock(30000);
     const sh = sheet();
     const rows = sh.getDataRange().getDisplayValues().slice(1);
@@ -66,6 +67,44 @@ function book() {
   const ss = SpreadsheetApp.create("AKASH'S DIVINELOG");
   props.setProperty('SHEET_ID', ss.getId());
   return ss;
+}
+
+function coords(text) {
+  let t = String(text);
+  try { t = decodeURIComponent(t); } catch (e) {}
+  const num = '(-?\\d{1,3}\\.\\d+)';
+  for (const re of ['!3d' + num + '!4d' + num, '[?&](?:q|ll|query|destination)=(?:loc:)?' + num + ',[ +]*' + num,
+    '^\\s*' + num + '\\s*,\\s*' + num + '\\s*$', '/(?:search|place)/' + num + ',[ +]*' + num, '@' + num + ',' + num]) {
+    const m = t.match(new RegExp(re));
+    if (m && Math.abs(m[1]) <= 90 && Math.abs(m[2]) <= 180) return (+m[1]).toFixed(6) + ',' + (+m[2]).toFixed(6);
+  }
+  return '';
+}
+
+// Opens a short Google Maps share link and reads the location from it
+function resolve(text) {
+  const link = String(text).match(/https:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps)\/[^\s]+/i);
+  if (!link) return { error: 'No location found. Paste a Google Maps share link or coordinates like 13.33,80.02' };
+  let url = link[0];
+  for (let i = 0; i < 4; i++) {
+    const res = UrlFetchApp.fetch(url, { followRedirects: false, muteHttpExceptions: true });
+    const next = res.getHeaders()['Location'];
+    if (!next || !/^https:\/\/([\w-]+\.)*google\.[a-z.]+\//i.test(next)) break;
+    url = next;
+    const found = coords(url);
+    if (found) return { gps: found };
+  }
+  const name = url.match(/[?&]q=([^&]+)/) || url.match(/\/place\/([^\/?]+)/);
+  if (name) {
+    const r = Maps.newGeocoder().setRegion('in').geocode(decodeURIComponent(name[1].replace(/\+/g, ' '))).results[0];
+    if (r) return { gps: r.geometry.location.lat.toFixed(6) + ',' + r.geometry.location.lng.toFixed(6) };
+  }
+  return { error: 'Could not find the location in that link. Paste the coordinates instead' };
+}
+
+// Run once from the editor to allow opening short links
+function allowLinks() {
+  UrlFetchApp.fetch('https://maps.app.goo.gl', { muteHttpExceptions: true });
 }
 
 function makePdf(rows, from, to) {
