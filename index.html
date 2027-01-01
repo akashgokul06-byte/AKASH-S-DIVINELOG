@@ -57,6 +57,7 @@ button,.bar>a{border-radius:14px!important;font-weight:600;transition:transform 
 nav button{text-align:left;border:0;background:#f8e9c6;padding:13px 16px}
 td button{width:36px;height:36px;padding:0;display:grid;place-items:center;border:0;background:#f8e9c6}
 .row>button{margin-top:8px}
+nav button svg,#save svg{width:24px;height:24px;vertical-align:-6px}
 </style>
 </head>
 <body>
@@ -65,7 +66,7 @@ td button{width:36px;height:36px;padding:0;display:grid;place-items:center;borde
 <div><h1>AKASH'S DIVINELOG</h1><small>Log every temple visit &amp; sacred history</small></div><img src="shiva.png" alt=""></header>
 <div class="beads"></div>
 <div id="shade" hidden></div>
-<nav id="menu" hidden><button id="closeMenu" type="button" aria-label="Close menu" data-icon="x"></button><img src="logo.png" alt="Logo"><button id="goLog" data-icon="plus">Log it</button><button id="goHist" data-icon="list">History</button><button id="goStats" data-icon="chart">Analytics</button><button id="goNear" data-icon="nav">Temples near a town</button><button id="goPdf" data-icon="file">PDF report</button></nav>
+<nav id="menu" hidden><button id="closeMenu" type="button" aria-label="Close menu" data-icon="x"></button><img src="logo.png" alt="Logo"><button id="goLog" data-icon="trishul">Log it</button><button id="goHist" data-icon="rudraksha">History</button><button id="goStats" data-icon="damaru">Analytics</button><button id="goNear" data-icon="lingam">Temples near a town</button><button id="goPdf" data-icon="bilva">PDF report</button></nav>
 <main>
 <form id="f">
 <section><label>Temple name <input id="temple" placeholder="Enter temple name" required></label>
@@ -82,7 +83,7 @@ td button{width:36px;height:36px;padding:0;display:grid;place-items:center;borde
 <input id="cam" type="file" accept="image/*" capture="environment" hidden><input id="gal" type="file" accept="image/*" hidden>
 <img id="preview" alt="Selected photo" hidden></div>
 <label>Temple history &amp; notes <textarea id="history" rows="5" placeholder="Sthala puranam, architecture, your experience…"></textarea></label>
-<button id="save" data-icon="check">Save sacred visit</button>
+<button id="save" data-icon="lingam">Save sacred visit</button>
 <button id="cancel" type="button" hidden>Cancel edit</button>
 </form>
 <p id="msg" role="status"></p>
@@ -94,12 +95,12 @@ td button{width:36px;height:36px;padding:0;display:grid;place-items:center;borde
 <div id="near" hidden><h3>Temples near a town</h3>
 <input id="town" type="search" placeholder="Town, e.g. Madurai">
 <div class="row"><label>Radius (km) <input id="km" type="number" value="30" min="1"></label><label>Temples <input id="howMany" type="number" value="10" min="1"></label><label>Days <input id="days" type="number" value="2" min="1"></label></div>
-<button type="button" class="pick" id="find" data-icon="search">Find my temples</button><p id="nearStatus"></p><div id="plan"></div>
+<button type="button" class="pick" id="find" data-icon="trishul">Find my temples</button><p id="nearStatus"></p><div id="plan"></div>
 <button type="button" id="share" hidden data-icon="share">Share this plan</button></div>
 <div id="pdfPage" hidden><h3>PDF report</h3>
 <div class="row"><button type="button" class="pick" id="pdfAll">All visits</button><button type="button" id="pdfCustom">Custom dates</button></div>
 <div class="row" id="pdfRange" hidden><label>From <input id="pdfFrom" type="date"></label><label>To <input id="pdfTo" type="date"></label></div>
-<button type="button" class="pick" id="makePdf" data-icon="file">Generate PDF</button><p id="pdfStatus"></p>
+<button type="button" class="pick" id="makePdf" data-icon="bilva">Generate PDF</button><p id="pdfStatus"></p>
 <div class="row" id="pdfDone" hidden><button type="button" id="pdfSave" data-icon="download">Download</button><button type="button" id="pdfShare" data-icon="share">Share</button></div></div>
 </main>
 <div id="viewer" hidden><div class="bar"><button type="button" id="zOut">−</button><button type="button" id="zIn">+</button><a id="savePic" download="sthala-history.jpg" data-icon="download">Save</a><button type="button" id="zClose" aria-label="Close" data-icon="x"></button></div>
@@ -246,6 +247,11 @@ $('f').onsubmit = async e => {
 const nice = d => d.split('-').reverse().join('-');
 // Newest first: by date, then entry time, then when it was logged
 const PATHS = {
+  trishul: 'M12 2v20M5 4c-1 5 1 8 7 8s8-3 7-8M10 5l2-3 2 3M9 16h6',
+  rudraksha: 'M12 5a7.5 8 0 100 16 7.5 8 0 000-16zM12 5v16M7 7c3 4 3 8 0 12M17 7c-3 4-3 8 0 12M12 5V2',
+  lingam: 'M8 14V8a4 4 0 018 0v6M3 14h18l-3 4H6zM7 18v3h10v-3M10 8h4M10 10.500h4',
+  damaru: 'M6 3h12l-5 9 5 9H6l5-9zM11 12h2M4 9v6M20 9v6',
+  bilva: 'M12 13c-3-2-3-8 0-11 3 3 3 9 0 11zM12 13C8 16 4 14 3 10c4-1 8 0 9 3zM12 13c4 3 8 1 9-3-4-1-8 0-9 3zM12 13v9',
   plus: 'M12 5v14M5 12h14', list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01', chart: 'M4 20V10M12 20V4M20 20v-7',
   nav: 'M3 11l19-8-8 19-2-9z', file: 'M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h6', camera: 'M3 7h4l2-3h6l2 3h4v13H3zM12 17a4 4 0 100-8 4 4 0 000 8z',
   image: 'M3 4h18v16H3zM3 17l5-5 4 4 3-3 6 6M15 9h.01', pin: 'M12 21s-7-6-7-11a7 7 0 0114 0c0 5-7 11-7 11zM12 12a2 2 0 100-4 2 2 0 000 4z',
