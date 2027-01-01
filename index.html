@@ -46,6 +46,9 @@ th{background:#7a3412;color:#fff;text-align:left}th,td{padding:7px 5px;border-bo
 .hist td:nth-child(2){white-space:nowrap}td button{width:34px;padding:4px;margin:0 0 4px}
 .detail td{white-space:pre-wrap}
 #counts{display:flex;gap:8px;margin:8px 0}#counts section{flex:1;text-align:center;margin:0;padding:8px}#counts strong{display:block;font-size:1.5rem}
+#viewer{position:fixed;inset:0;z-index:8;background:#000;display:flex;flex-direction:column}
+.bar{display:flex;gap:8px;padding:8px}.bar>*{flex:1;margin:0;text-align:center;background:#7a3412;color:#fff;border:0;border-radius:24px;padding:10px;font-weight:700;text-decoration:none}
+#stage{flex:1;overflow:auto;touch-action:pan-x pan-y pinch-zoom}#big{display:block;width:100%}
 </style>
 </head>
 <body>
@@ -86,6 +89,8 @@ th{background:#7a3412;color:#fff;text-align:left}th,td{padding:7px 5px;border-bo
 <button type="button" class="pick" id="find">🔍 Find my temples</button><p id="nearStatus"></p><div id="plan"></div>
 <button type="button" id="share" hidden>📤 Share this plan</button></div>
 </main>
+<div id="viewer" hidden><div class="bar"><button type="button" id="zOut">−</button><button type="button" id="zIn">+</button><a id="savePic" download="sthala-history.jpg">⬇️ Save</a><button type="button" id="zClose">✕</button></div>
+<div id="stage"><img id="big" alt="History photo"></div></div>
 <dialog id="ask"><p id="askText"></p><div class="row"><button id="no" type="button">Keep</button><button id="yes" type="button" class="pick">🗑️ Delete</button></div></dialog>
 <script src="config.js"></script>
 <script>
@@ -195,7 +200,7 @@ async function call(body) {
 
 async function shrink(file) {
   const img = await createImageBitmap(file);
-  const s = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const s = Math.min(1, 2400 / Math.max(img.width, img.height));
   const c = document.createElement('canvas');
   c.width = img.width * s; c.height = img.height * s;
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
@@ -364,7 +369,10 @@ function render() {
           const img = document.createElement('img');
           img.src = 'data:image/jpeg;base64,' + image;
           img.style.width = '100%';
+          img.alt = 'Tap to zoom';
+          img.onclick = () => openViewer(img.src);
           b.replaceWith(img);
+          openViewer(img.src);
         } catch (err) { b.textContent = 'Could not load photo. Tap to retry'; }
       };
       td.append(document.createElement('br'), b);
@@ -442,6 +450,26 @@ document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => {
 });
 ['q', 'from', 'to'].forEach(k => $(k).oninput = render);
 refresh(); // fetch as soon as the app opens
+
+let zoom = 1;
+function setZoom(z) {
+  const box = $('stage');
+  const cx = (box.scrollLeft + box.clientWidth / 2) / zoom, cy = (box.scrollTop + box.clientHeight / 2) / zoom;
+  zoom = Math.min(5, Math.max(1, z));
+  $('big').style.width = zoom * 100 + '%';
+  box.scrollLeft = cx * zoom - box.clientWidth / 2;
+  box.scrollTop = cy * zoom - box.clientHeight / 2;
+}
+function openViewer(src) {
+  $('big').src = $('savePic').href = src;
+  $('viewer').hidden = false;
+  setZoom(1);
+  $('stage').scrollTo(0, 0);
+}
+$('zIn').onclick = () => setZoom(zoom + .5);
+$('zOut').onclick = () => setZoom(zoom - .5);
+$('zClose').onclick = () => $('viewer').hidden = true;
+$('big').ondblclick = () => setZoom(zoom > 1 ? 1 : 2.5);
 
 let points = {}, planText = '';
 try { points = JSON.parse(store('points') || '{}'); } catch (e) {}
