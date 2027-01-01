@@ -54,7 +54,7 @@ th{background:#7a3412;color:#fff;text-align:left}th,td{padding:7px 5px;border-bo
 <div><h1>AKASH'S DIVINELOG</h1><small>Log every temple visit &amp; sacred history</small></div><img src="shiva.png" alt=""></header>
 <div class="beads"></div>
 <div id="shade" hidden></div>
-<nav id="menu" hidden><button id="closeMenu" type="button" aria-label="Close menu">✕</button><img src="logo.png" alt="Logo"><button id="goLog">🔱 Log it</button><button id="goHist">📜 History</button><button id="goStats">📊 Analytics</button></nav>
+<nav id="menu" hidden><button id="closeMenu" type="button" aria-label="Close menu">✕</button><img src="logo.png" alt="Logo"><button id="goLog">🔱 Log it</button><button id="goHist">📜 History</button><button id="goStats">📊 Analytics</button><button id="goNear">🧭 Temples near a town</button></nav>
 <main>
 <form id="f">
 <section><label>Temple name <input id="temple" placeholder="🔱 Enter temple name" required></label>
@@ -80,6 +80,11 @@ th{background:#7a3412;color:#fff;text-align:left}th,td{padding:7px 5px;border-bo
 <div id="periods"><button type="button" data-p="all" class="pick">All</button><button type="button" data-p="month">This month</button><button type="button" data-p="last">Last month</button><button type="button" data-p="year">This year</button><button type="button" data-p="custom">Custom</button></div>
 <div class="row" id="range" hidden><label>From <input id="from" type="date"></label><label>To <input id="to" type="date"></label></div>
 <div id="counts"></div><p id="status"></p><div id="list"></div></div>
+<div id="near" hidden><h3>Temples near a town</h3>
+<input id="town" type="search" placeholder="Town, e.g. Madurai">
+<div class="row"><label>Radius (km) <input id="km" type="number" value="30" min="1"></label><label>Temples <input id="howMany" type="number" value="10" min="1"></label><label>Days <input id="days" type="number" value="2" min="1"></label></div>
+<button type="button" class="pick" id="find">🔍 Find my temples</button><p id="nearStatus"></p><div id="plan"></div>
+<button type="button" id="share" hidden>📤 Share this plan</button></div>
 </main>
 <dialog id="ask"><p id="askText"></p><div class="row"><button id="no" type="button">Keep</button><button id="yes" type="button" class="pick">🗑️ Delete</button></div></dialog>
 <script src="config.js"></script>
@@ -156,7 +161,8 @@ function show(page) {
   setMenu(false);
   $('msg').textContent = '';
   $('f').hidden = page !== 'log';
-  $('hist').hidden = page === 'log';
+  $('hist').hidden = page !== 'hist' && page !== 'stats';
+  $('near').hidden = page !== 'near';
   view = page;
   $('title').textContent = page === 'stats' ? 'Analytics' : 'History';
 }
@@ -166,6 +172,7 @@ $('shade').onclick = $('closeMenu').onclick = () => setMenu(false);
 $('goLog').onclick = () => { if (editing) loadDraft(); show('log'); };
 $('goHist').onclick = () => { show('hist'); history_(); };
 $('goStats').onclick = () => { show('stats'); history_(); };
+$('goNear').onclick = () => { show('near'); refresh(); };
 $('cancel').onclick = () => { loadDraft(); show('hist'); };
 
 // Tapping an empty date or time fills in the current value; you can then change it
@@ -217,9 +224,10 @@ $('f').onsubmit = async e => {
 };
 
 const nice = d => d.split('-').reverse().join('-');
-const sorted = rows => rows.sort((x, y) => (y[1] + y[6]).localeCompare(x[1] + x[6]));
+// Newest first: by date, then entry time, then when it was logged
+const sorted = rows => rows.sort((x, y) => y[1].localeCompare(x[1]) || y[6].localeCompare(x[6]) || y[0].localeCompare(x[0]));
 let loaded = store('visits') != null, latest = 0;
-try { all = JSON.parse(store('visits') || '[]'); } catch (e) { loaded = false; }
+try { all = sorted(JSON.parse(store('visits') || '[]')); } catch (e) { loaded = false; }
 
 // Show the copy on this phone at once, then check the Sheet for changes
 function history_() {
@@ -346,7 +354,21 @@ function render() {
     td.colSpan = 5;
     td.append([entry && 'In: ' + entry, exit && 'Out: ' + exit, rate && 'Ticket: ₹' + rate, hist].filter(Boolean).join('\n') || 'No other details');
     const link = (href, text) => td.append(document.createElement('br'), Object.assign(document.createElement('a'), { href, target: '_blank', textContent: text }));
-    if (photo) link(photo, 'View history photo');
+    if (photo) {
+      const b = document.createElement('button');
+      b.textContent = '🖼️ View history photo';
+      b.onclick = async () => {
+        b.textContent = 'Loading photo…';
+        try {
+          const { image } = await call({ action: 'photo', id: vid });
+          const img = document.createElement('img');
+          img.src = 'data:image/jpeg;base64,' + image;
+          img.style.width = '100%';
+          b.replaceWith(img);
+        } catch (err) { b.textContent = 'Could not load photo. Tap to retry'; }
+      };
+      td.append(document.createElement('br'), b);
+    }
     if (gps) link('https://www.google.com/maps?q=' + encodeURIComponent(gps), '🗺️ Open in Maps');
     tr.onclick = () => more.hidden = !more.hidden;
   });
@@ -420,6 +442,74 @@ document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => {
 });
 ['q', 'from', 'to'].forEach(k => $(k).oninput = render);
 refresh(); // fetch as soon as the app opens
+
+let points = {}, planText = '';
+try { points = JSON.parse(store('points') || '{}'); } catch (e) {}
+async function locate(queries) {
+  const missing = [...new Set(queries)].filter(q => !points[q]);
+  for (let i = 0; i < missing.length; i += 20) {
+    const part = missing.slice(i, i + 20);
+    const found = (await call({ action: 'geocode', queries: part })).points;
+    part.forEach((q, n) => { if (found[n]) points[q] = found[n]; });
+    store('points', JSON.stringify(points));
+  }
+}
+function km(a, b) {
+  const r = Math.PI / 180;
+  const h = Math.sin((b[0] - a[0]) * r / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin((b[1] - a[1]) * r / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+$('find').onclick = async () => {
+  const town = $('town').value.trim().toUpperCase();
+  $('plan').textContent = '';
+  $('share').hidden = true;
+  if (!town) return $('nearStatus').textContent = 'Type a town name';
+  $('nearStatus').textContent = 'Searching…';
+  try {
+    // One entry per temple, keeping a map pin if any visit has one
+    const temples = {};
+    all.forEach(r => {
+      const k = (r[2] + '|' + r[3]).toUpperCase();
+      const t = temples[k] = temples[k] || { name: r[2], place: r[3], gps: '' };
+      t.gps = t.gps || r[10];
+    });
+    const list = Object.values(temples);
+    await locate([town, ...list.filter(t => !t.gps).map(t => (t.name + ', ' + t.place).toUpperCase())]);
+    const centre = points[town];
+    if (!centre) return $('nearStatus').textContent = 'Town not found';
+    const near = list.map(t => {
+      const at = t.gps ? t.gps.split(',').map(Number) : points[(t.name + ', ' + t.place).toUpperCase()];
+      return at && { ...t, at, far: km(centre, at) };
+    }).filter(t => t && t.far <= +$('km').value).sort((a, b) => a.far - b.far).slice(0, +$('howMany').value || 10);
+    $('nearStatus').textContent = near.length ? `${near.length} temple(s) you visited near ${town}` : 'No visited temples in this radius';
+    if (!near.length) return;
+    // Order by going to the closest remaining temple, then split into days
+    const route = [], left = [...near];
+    let here = centre;
+    while (left.length) {
+      left.sort((a, b) => km(here, a.at) - km(here, b.at));
+      const next = left.shift();
+      route.push(next); here = next.at;
+    }
+    const perDay = Math.ceil(route.length / Math.max(1, +$('days').value || 1));
+    const lines = route.map((t, n) => (n % perDay ? '' : `\nDAY ${n / perDay + 1}\n`) +
+      `${n + 1}. ${t.name}, ${t.place} (${t.far.toFixed(0)} km${t.gps ? '' : ', approx'})\nhttps://maps.google.com/?q=${t.at[0]},${t.at[1]}`);
+    planText = `TEMPLES NEAR ${town}\n` + lines.join('\n');
+    const card = document.createElement('section');
+    card.style.whiteSpace = 'pre-wrap';
+    card.textContent = planText.replace(/\nhttps\S+/g, '');
+    $('plan').append(card);
+    $('share').hidden = false;
+  } catch (err) {
+    $('nearStatus').textContent = 'Could not search: ' + err.message;
+  }
+};
+$('share').onclick = async () => {
+  try {
+    if (navigator.share) await navigator.share({ text: planText });
+    else { await navigator.clipboard.writeText(planText); $('nearStatus').textContent = 'Plan copied'; }
+  } catch (e) {}
+};
 </script>
 </body>
 </html>
