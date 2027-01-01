@@ -57,7 +57,7 @@ th{background:#7a3412;color:#fff;text-align:left}th,td{padding:7px 5px;border-bo
 <div><h1>AKASH'S DIVINELOG</h1><small>Log every temple visit &amp; sacred history</small></div><img src="shiva.png" alt=""></header>
 <div class="beads"></div>
 <div id="shade" hidden></div>
-<nav id="menu" hidden><button id="closeMenu" type="button" aria-label="Close menu">✕</button><img src="logo.png" alt="Logo"><button id="goLog">🔱 Log it</button><button id="goHist">📜 History</button><button id="goStats">📊 Analytics</button><button id="goNear">🧭 Temples near a town</button></nav>
+<nav id="menu" hidden><button id="closeMenu" type="button" aria-label="Close menu">✕</button><img src="logo.png" alt="Logo"><button id="goLog">🔱 Log it</button><button id="goHist">📜 History</button><button id="goStats">📊 Analytics</button><button id="goNear">🧭 Temples near a town</button><button id="goPdf">📄 PDF report</button></nav>
 <main>
 <form id="f">
 <section><label>Temple name <input id="temple" placeholder="🔱 Enter temple name" required></label>
@@ -88,6 +88,11 @@ th{background:#7a3412;color:#fff;text-align:left}th,td{padding:7px 5px;border-bo
 <div class="row"><label>Radius (km) <input id="km" type="number" value="30" min="1"></label><label>Temples <input id="howMany" type="number" value="10" min="1"></label><label>Days <input id="days" type="number" value="2" min="1"></label></div>
 <button type="button" class="pick" id="find">🔍 Find my temples</button><p id="nearStatus"></p><div id="plan"></div>
 <button type="button" id="share" hidden>📤 Share this plan</button></div>
+<div id="pdfPage" hidden><h3>PDF report</h3>
+<div class="row"><button type="button" class="pick" id="pdfAll">All visits</button><button type="button" id="pdfCustom">Custom dates</button></div>
+<div class="row" id="pdfRange" hidden><label>From <input id="pdfFrom" type="date"></label><label>To <input id="pdfTo" type="date"></label></div>
+<button type="button" class="pick" id="makePdf">📄 Generate PDF</button><p id="pdfStatus"></p>
+<div class="row" id="pdfDone" hidden><button type="button" id="pdfSave">⬇️ Download</button><button type="button" id="pdfShare">📤 Share</button></div></div>
 </main>
 <div id="viewer" hidden><div class="bar"><button type="button" id="zOut">−</button><button type="button" id="zIn">+</button><a id="savePic" download="sthala-history.jpg">⬇️ Save</a><button type="button" id="zClose">✕</button></div>
 <div id="stage"><img id="big" alt="History photo"></div></div>
@@ -168,6 +173,7 @@ function show(page) {
   $('f').hidden = page !== 'log';
   $('hist').hidden = page !== 'hist' && page !== 'stats';
   $('near').hidden = page !== 'near';
+  $('pdfPage').hidden = page !== 'pdf';
   view = page;
   $('title').textContent = page === 'stats' ? 'Analytics' : 'History';
 }
@@ -178,6 +184,7 @@ $('goLog').onclick = () => { if (editing) loadDraft(); show('log'); };
 $('goHist').onclick = () => { show('hist'); history_(); };
 $('goStats').onclick = () => { show('stats'); history_(); };
 $('goNear').onclick = () => { show('near'); refresh(); };
+$('goPdf').onclick = () => show('pdf');
 $('cancel').onclick = () => { loadDraft(); show('hist'); };
 
 // Tapping an empty date or time fills in the current value; you can then change it
@@ -470,6 +477,44 @@ $('zIn').onclick = () => setZoom(zoom + .5);
 $('zOut').onclick = () => setZoom(zoom - .5);
 $('zClose').onclick = () => $('viewer').hidden = true;
 $('big').ondblclick = () => setZoom(zoom > 1 ? 1 : 2.5);
+
+let custom = false, pdfFile = null;
+const resetPdf = () => { pdfFile = null; $('pdfDone').hidden = true; $('pdfStatus').textContent = ''; };
+for (const [btn, value] of [['pdfAll', false], ['pdfCustom', true]]) $(btn).onclick = () => {
+  custom = value;
+  $('pdfAll').classList.toggle('pick', !value);
+  $('pdfCustom').classList.toggle('pick', value);
+  $('pdfRange').hidden = !value;
+  resetPdf();
+};
+$('pdfFrom').oninput = $('pdfTo').oninput = resetPdf;
+$('makePdf').onclick = async () => {
+  resetPdf();
+  const from = custom ? $('pdfFrom').value : '', to = custom ? $('pdfTo').value : '';
+  if (custom && (!from || !to || from > to)) return $('pdfStatus').textContent = 'Choose a From date and a later To date';
+  $('makePdf').disabled = true;
+  $('pdfStatus').textContent = 'Making your PDF…';
+  try {
+    const { pdf } = await call({ action: 'pdf', from, to });
+    const bytes = Uint8Array.from(atob(pdf), c => c.charCodeAt(0));
+    pdfFile = new File([bytes], `DivineLog ${custom ? from + ' to ' + to : 'all'}.pdf`, { type: 'application/pdf' });
+    $('pdfDone').hidden = false;
+    $('pdfStatus').textContent = 'PDF ready';
+  } catch (err) {
+    $('pdfStatus').textContent = 'Could not make PDF: ' + err.message;
+  }
+  $('makePdf').disabled = false;
+};
+$('pdfSave').onclick = () => {
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(pdfFile), download: pdfFile.name });
+  document.body.append(a); a.click(); a.remove();
+};
+$('pdfShare').onclick = async () => {
+  try {
+    if (!navigator.canShare?.({ files: [pdfFile] })) throw new Error();
+    await navigator.share({ files: [pdfFile] });
+  } catch (e) { if (e.name !== 'AbortError') $('pdfStatus').textContent = 'Sharing is not available. Use Download'; }
+};
 
 let points = {}, planText = '';
 try { points = JSON.parse(store('points') || '{}'); } catch (e) {}
